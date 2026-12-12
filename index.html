@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Avgångar">
+<meta name="theme-color" content="#e6e9ee">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Mina avgångar</title>
+<meta name="claude:search" content="Avgångstavla för SL i Stockholm som visar nästa avgångar i realtid för sparade hållplatser, linjer och riktningar. Man söker en hållplats och stjärnmärkar linjen och riktningen man vill följa. Ljust frostat glas över ett dimmigt fjällandskap med grön accentfärg. Kan installeras som skrivbordsapp med nästa avgång i menyraden.">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar"]}</script>
+<style>
+  :root {
+    --glass: rgba(255,255,255,0.58); --glass-strong: rgba(255,255,255,0.78); --glass-soft: rgba(255,255,255,0.45);
+    --border: rgba(255,255,255,0.7); --line: rgba(60,80,70,0.08);
+    --text: #2b3530; --muted: #7d8a84; --faint: #a9b3ae;
+    --accent: #5f9d6e; --accent-dark: #4b8459; --accent-soft: #e3efe5;
+    --warn: #c98a2e; --bad: #c95b55;
+    --metro: #3f7fc9; --train: #d06a9a; --tram: #d98c45; --bus: #c9574d; --ship: #3e9bb5;
+    --shadow: 0 8px 30px rgba(70,85,100,0.10), 0 1px 2px rgba(70,85,100,0.06);
+  }
+  * { box-sizing: border-box; }
+  html { min-height: 100%; background: #e9e7e4 url(bg.svg) center bottom / cover no-repeat fixed; }
+  body {
+    margin: 0; color: var(--text); min-height: 100vh;
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, sans-serif;
+    padding: calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 30px);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  .glass {
+    background: var(--glass); border: 1px solid var(--border); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+
+  /* Toppfält */
+  header {
+    position: sticky; top: calc(env(safe-area-inset-top) + 8px); z-index: 5;
+    display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 18px;
+    background: var(--glass-strong);
+  }
+  .crumbs { flex: 1; min-width: 0; font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .crumbs .sep { margin: 0 6px; color: var(--faint); }
+  .crumbs #title { color: var(--text); font-weight: 500; }
+  .round-btn {
+    width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--line);
+    background: rgba(255,255,255,0.7); display: inline-flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 17px;
+  }
+  .round-btn:hover { color: var(--text); }
+  .primary-btn {
+    height: 38px; padding: 0 14px; border-radius: 12px; border: 0; background: var(--accent); color: #fff;
+    font-weight: 500; font-size: 14px; box-shadow: 0 4px 12px rgba(95,157,110,0.3);
+  }
+  .primary-btn:hover { background: var(--accent-dark); }
+
+  /* Rubrikpanel */
+  .status { display: flex; align-items: center; gap: 7px; margin: 12px 6px 10px; font-size: 12px; color: var(--muted); }
+  .status::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .status:empty { display: none; }
+
+  /* Favoritkort */
+  .card { border-radius: 20px; padding: 14px 16px 16px; margin-bottom: 12px; }
+  .card-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .card-title { flex: 1; min-width: 0; }
+  .card-title b { display: block; font-weight: 600; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-title small { color: var(--muted); font-size: 13px; }
+  .badge-wrap { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .mode-icon {
+    width: 40px; height: 40px; border-radius: 13px; background: var(--glass-strong); border: 1px solid var(--border);
+    display: inline-flex; align-items: center; justify-content: center; font-size: 22px; line-height: 1;
+  }
+  .line-badge {
+    min-width: 40px; text-align: center; font-weight: 600; color: #fff; border-radius: 9px;
+    padding: 3px 9px; font-size: 14px; white-space: nowrap;
+  }
+  .mode-METRO { background: var(--metro); } .mode-TRAIN { background: var(--train); }
+  .mode-TRAM { background: var(--tram); } .mode-BUS { background: var(--bus); }
+  .mode-SHIP, .mode-FERRY { background: var(--ship); } .mode-TAXI { background: #8a8a8a; }
+  .deps { display: flex; gap: 8px; flex-wrap: wrap; }
+  .dep {
+    background: var(--glass-soft); border: 1px solid var(--line); border-radius: 14px;
+    padding: 8px 12px; min-width: 80px;
+  }
+  .dep .when { font-size: 20px; font-weight: 500; letter-spacing: -0.3px; }
+  .dep .sub { font-size: 12px; color: var(--muted); }
+  .dep.late .sub { color: var(--warn); }
+  .dep.cancelled .when { text-decoration: line-through; color: var(--bad); }
+  .dep:first-child { background: var(--accent-soft); border-color: rgba(95,157,110,0.25); }
+  .dep:first-child .when { color: var(--accent-dark); }
+  .remove {
+    width: 30px; height: 30px; border-radius: 10px; border: 0; background: transparent; color: var(--faint); font-size: 15px;
+  }
+  .remove:hover { background: rgba(255,255,255,0.7); color: var(--text); }
+  .deviation { font-size: 12px; color: var(--warn); margin-top: 10px; }
+  .empty { text-align: center; color: var(--muted); padding: 40px 24px; border-radius: 20px; }
+  .empty button { margin-top: 16px; }
+
+  /* Sök */
+  #search-view { display: none; }
+  body.searching #search-view { display: block; }
+  body.searching #fav-view, body.searching .status { display: none; }
+  #search-view { padding-top: 12px; }
+  .search-box { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-radius: 16px; margin-bottom: 12px; }
+  .search-box span { color: var(--faint); font-size: 22px; line-height: 1; }
+  input[type=search] {
+    flex: 1; font: inherit; padding: 14px 0; border: 0; background: transparent; color: var(--text); outline: none;
+  }
+  input[type=search]::placeholder { color: var(--faint); }
+  .result {
+    display: block; width: 100%; text-align: left; border-radius: 14px; padding: 11px 16px; margin-bottom: 6px;
+    background: var(--glass); border: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  }
+  .result:hover { background: var(--glass-strong); }
+  .result b { font-weight: 500; }
+  .result small { color: var(--muted); }
+  .mode-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip {
+    background: var(--glass); border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-size: 13px; color: var(--muted);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .section-label {
+    display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 600; letter-spacing: 1.2px;
+    text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+  }
+  .row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .row .dest { flex: 1; min-width: 0; }
+  .row .dest small { color: var(--muted); }
+  .row .dest-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .times { color: var(--muted); font-size: 13px; }
+  .star { background: none; border: 0; font-size: 22px; padding: 4px; color: var(--faint); }
+  .star.on { color: var(--accent); }
+  .hint { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  .gate { border-radius: 20px; padding: 16px 18px; margin-bottom: 12px; }
+  .gate b { display: block; font-weight: 600; margin-bottom: 4px; }
+  .gate p { margin: 0 0 12px; color: var(--muted); font-size: 14px; }
+  .gate p:last-child { margin-bottom: 0; }
+  .gate:empty { display: none; }
+  body.desktop { padding-top: 40px; }
+  body.desktop header { -webkit-app-region: drag; app-region: drag; top: 34px; }
+  body.desktop header button { -webkit-app-region: no-drag; app-region: no-drag; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="glass">
+  <div class="crumbs"><span id="greeting">Hej</span><span class="sep">›</span><span id="title">Mina avgångar</span></div>
+  <button class="round-btn" id="refresh-btn" title="Uppdatera">↻</button>
+  <button class="primary-btn" id="toggle-btn">＋ Ny</button>
+</header>
+
+<div class="status" id="status"></div>
+<div class="gate glass" id="gate"></div>
+
+<main>
+  <section id="fav-view"></section>
+
+  <section id="search-view">
+    <div class="search-box glass"><span>⌕</span><input type="search" id="q" placeholder="Sök hållplats, t.ex. Slussen" autocomplete="off"></div>
+    <div id="results"></div>
+    <div id="station"></div>
+  </section>
+</main>
+</div>
+
+<script>
+const API = 'https://transport.integration.sl.se/v1';
+const FAV_KEY = 'sl.favorites.v1';
+const SITES_KEY = 'sl.sites.v1';
+const SITES_MAX_AGE = 7 * 24 * 3600 * 1000;
+const REFRESH_MS = 30000;
+const MODE_NAMES = { METRO: 'Tunnelbana', TRAIN: 'Pendeltåg', TRAM: 'Spårväg', BUS: 'Buss', SHIP: 'Båt', FERRY: 'Färja', TAXI: 'Taxi' };
+
+const $ = s => document.querySelector(s);
+const MODE_ICONS = { METRO: '🚇', TRAIN: '🚆', TRAM: '🚋', BUS: '🚌', SHIP: '⛴️', FERRY: '⛴️', TAXI: '🚕' };
+const badge = (mode, line) => `<span class="badge-wrap" title="${esc(MODE_NAMES[mode] || mode)}"><span class="mode-icon">${MODE_ICONS[mode] || ''}</span><span class="line-badge mode-${esc(mode)}">${esc(line)}</span></span>`;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+
+// ---------- Favoriter ----------
+// En favorit = hållplats + linje + riktning (direction_code).
+// Förvalda favoriter som läggs in första gången appen öppnas.
+const DEFAULT_FAVS = [
+  { siteId: 9127, siteName: 'Klövervägen', line: '12', dir: 2, mode: 'TRAM', dest: 'Alvik' },
+  { siteId: 9112, siteName: 'Alvik', line: '12', dir: 1, mode: 'TRAM', dest: 'Nockeby (via Klövervägen)' },
+  { siteId: 3646, siteName: 'Mossens idrottsplats', line: '124', dir: 1, mode: 'BUS', dest: 'Alvik' },
+  { siteId: 9112, siteName: 'Alvik', line: '124', dir: 2, mode: 'BUS', dest: 'Abrahamsberg (via Mossens IP)' },
+];
+// Nya förval läggs till en gång; ett förval som du har tagit bort kommer inte tillbaka.
+const SEEDED_KEY = 'sl.seededDefaults.v1';
+function loadFavs() {
+  let favs;
+  try { favs = JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { favs = []; }
+  let seeded;
+  try { seeded = JSON.parse(localStorage.getItem(SEEDED_KEY)); } catch {}
+  if (!Array.isArray(seeded)) seeded = localStorage.getItem(FAV_KEY) === null ? [] : DEFAULT_FAVS.slice(0, 2).map(favKey);
+  const fresh = DEFAULT_FAVS.filter(f => !seeded.includes(favKey(f)));
+  if (fresh.length) {
+    const have = new Set(favs.map(favKey));
+    favs.push(...fresh.filter(f => !have.has(favKey(f))));
+    saveFavs(favs);
+    localStorage.setItem(SEEDED_KEY, JSON.stringify([...seeded, ...fresh.map(favKey)]));
+  }
+  return favs;
+}
+function saveFavs(f) { localStorage.setItem(FAV_KEY, JSON.stringify(f)); }
+const favKey = f => `${f.siteId}|${f.line}|${f.dir}`;
+function isFav(k) { return loadFavs().some(f => favKey(f) === k); }
+function toggleFav(fav) {
+  const favs = loadFavs(); const k = favKey(fav);
+  const i = favs.findIndex(f => favKey(f) === k);
+  if (i >= 0) favs.splice(i, 1); else favs.push(fav);
+  saveFavs(favs);
+}
+
+// ---------- API ----------
+// Tre sätt att nå SL:
+//  'web'  – vanlig fetch (lokalt eller på en egen webbserver)
+//  'curl' – i Claudes skrivbordsapp, där sidan inte får anropa andra webbplatser
+//           men får köra curl på datorn (kräver "full åtkomst")
+//  null   – inget sätt ännu; sidan visar senast hämtade tider och en knapp
+let net = window.claude?.use ? null : 'web';
+let desktop = null;
+
+async function curlJSON(url) {
+  const r = await desktop.childProcess.exec(`curl -sS --compressed -m 20 -w "\n%{http_code}" "${url}"`, { timeout: 25000 });
+  if (r.code !== 0) throw new Error(r.stderr || `curl ${r.code}`);
+  if (r.truncated) throw new Error('svaret blev för stort');
+  const i = r.stdout.lastIndexOf('\n');
+  return { status: +r.stdout.slice(i + 1), json: async () => JSON.parse(r.stdout.slice(0, i)) };
+}
+async function request(url) {
+  if (net === 'curl') return curlJSON(url);
+  if (net === 'web') return fetch(url);
+  throw new Error('ingen anslutning');
+}
+
+async function getDepartures(siteId, tries = 2) {
+  const r = await request(`${API}/sites/${siteId}/departures?forecast=90`);
+  if ((r.status === 429 || r.status >= 500) && tries > 1) {
+    await new Promise(res => setTimeout(res, 1500 + Math.random() * 1500));
+    return getDepartures(siteId, tries - 1);
+  }
+  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()).departures || [];
+}
+
+async function getSites() {
+  try {
+    const c = JSON.parse(localStorage.getItem(SITES_KEY));
+    if (c && Date.now() - c.t < SITES_MAX_AGE) return c.sites;
+  } catch {}
+  let raw;
+  if (net === 'curl') {
+    // Hållplatslistan är stor: spara den i en temporär fil och läs den därifrån.
+    const file = `${await desktop.os.tmpdir()}/sl-sites.json`;
+    const r = await desktop.childProcess.exec(`curl -sS --compressed -m 60 -o "${file}" -w "%{http_code}" "${API}/sites?expand=false"`, { timeout: 70000 });
+    if (r.code !== 0 || r.stdout.trim() !== '200') throw new Error(r.stderr || r.stdout);
+    raw = JSON.parse(await desktop.fs.readFile(file, 'utf8'));
+  } else {
+    raw = await (await request(`${API}/sites?expand=false`)).json();
+  }
+  const sites = raw.map(s => ({ id: s.id, name: s.name, note: s.note || '' }));
+  try { localStorage.setItem(SITES_KEY, JSON.stringify({ t: Date.now(), sites })); } catch {}
+  return sites;
+}
+
+// ---------- Tidsformat ----------
+function minutesUntil(iso) { return Math.round((new Date(iso) - Date.now()) / 60000); }
+function fmtWhen(d) {
+  if (d.state === 'CANCELLED') return d.display || 'Inställd';
+  const m = minutesUntil(d.expected || d.scheduled);
+  if (m <= 0) return 'Nu';
+  if (m < 60) return `${m} min`;
+  return (d.expected || d.scheduled).slice(11, 16);
+}
+function fmtSub(d) {
+  if (d.state === 'CANCELLED') return 'Inställd';
+  const exp = (d.expected || d.scheduled).slice(11, 16);
+  const delay = Math.round((new Date(d.expected) - new Date(d.scheduled)) / 60000);
+  return delay >= 2 ? `${exp} (+${delay})` : exp;
+}
+
+// ---------- Favoritvy ----------
+// Senast hämtade avgångar sparas, så att något visas även om SL tillfälligt inte svarar.
+const DEP_CACHE_KEY = 'sl.depCache.v1';
+let depCache = {};
+try { depCache = JSON.parse(localStorage.getItem(DEP_CACHE_KEY)) || {}; } catch {}
+async function renderFavs() {
+  const favs = loadFavs();
+  const view = $('#fav-view');
+  if (!favs.length) {
+    view.innerHTML = `<div class="empty glass">Inga favoriter än.<br>Sök en hållplats och tryck på ☆ vid linjen och riktningen du vill följa.<br><button class="primary-btn" data-act="search">＋ Lägg till första</button></div>`;
+    $('#status').textContent = '';
+    return;
+  }
+  const siteIds = [...new Set(favs.map(f => f.siteId))];
+  if (!net) { drawFavs(favs); $('#status').textContent = Object.keys(depCache).length ? 'Visar senast hämtade tider' : ''; return; }
+  $('#status').textContent = 'Hämtar…';
+  const results = await Promise.allSettled(siteIds.map(id => getDepartures(id)));
+  let errors = 0;
+  siteIds.forEach((id, i) => {
+    if (results[i].status === 'fulfilled') depCache[id] = results[i].value; else errors++;
+  });
+  try { localStorage.setItem(DEP_CACHE_KEY, JSON.stringify(depCache)); } catch {}
+  drawFavs(favs);
+  updateTray(favs);
+
+  const t = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  $('#status').textContent = errors === siteIds.length ? `Kunde inte nå SL (${t}). Kontrollera internetanslutningen.` : errors ? `Uppdaterad ${t} · ${errors} hållplats(er) visar senast hämtade tider` : `Uppdaterad ${t}`;
+}
+
+const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation === f.line && d.direction_code === f.dir && minutesUntil(d.expected || d.scheduled) >= -1);
+
+function drawFavs(favs) {
+  $('#fav-view').innerHTML = favs.map((f, idx) => {
+    const all = depCache[f.siteId];
+    const deps = depsFor(f).slice(0, 4);
+    const destinations = [...new Set(deps.map(d => d.destination))].join(' / ') || f.dest;
+    const devs = [...new Set(deps.flatMap(d => (d.deviations || []).map(x => x.message)).filter(Boolean))];
+    const body = !all ? `<div class="hint">${net ? 'Kunde inte hämta avgångar.' : 'Inga avgångar hämtade än.'}</div>`
+      : deps.length ? `<div class="deps">${deps.map(d => `
+          <div class="dep ${d.state === 'CANCELLED' ? 'cancelled' : ''} ${minutesUntil(d.expected) - minutesUntil(d.scheduled) >= 2 ? 'late' : ''}">
+            <div class="when">${esc(fmtWhen(d))}</div><div class="sub">${esc(fmtSub(d))}${d.stop_point?.designation ? ' · ' + esc(d.stop_point.designation) : ''}</div>
+          </div>`).join('')}</div>`
+      : '<div class="hint">Inga avgångar närmaste 90 min.</div>';
+    return `<div class="card glass">
+      <div class="card-head">
+        ${badge(f.mode, f.line)}
+        <div class="card-title"><b>${esc(f.siteName)}</b><small>mot ${esc(destinations)}</small></div>
+        <button class="remove" title="Ta bort" data-act="remove" data-idx="${idx}">✕</button>
+      </div>
+      ${body}
+      ${devs.slice(0, 2).map(m => `<div class="deviation">⚠ ${esc(m)}</div>`).join('')}
+    </div>`;
+  }).join('');
+}
+function removeFav(idx) { const f = loadFavs(); f.splice(idx, 1); saveFavs(f); renderFavs(); }
+
+// ---------- Sök ----------
+let sites = null;
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+async function openSearch() {
+  document.body.classList.add('searching');
+  $('#title').textContent = 'Lägg till';
+  $('#toggle-btn').textContent = 'Klar';
+  $('#station').innerHTML = '';
+  $('#q').value = '';
+  $('#results').innerHTML = '';
+  $('#q').focus();
+  if (!net) { $('#results').innerHTML = '<div class="hint">Sökningen fungerar i skrivbordsappen, när den har fått hämta från SL.</div>'; return; }
+  if (!sites) {
+    $('#results').innerHTML = '<div class="hint">Laddar hållplatser…</div>';
+    try { sites = await getSites(); $('#results').innerHTML = ''; }
+    catch { $('#results').innerHTML = '<div class="hint">Kunde inte ladda hållplatser.</div>'; }
+  }
+}
+function closeSearch() {
+  document.body.classList.remove('searching');
+  $('#title').textContent = 'Mina avgångar';
+  $('#toggle-btn').textContent = '＋ Ny';
+  renderFavs();
+}
+
+$('#q').addEventListener('input', () => {
+  $('#station').innerHTML = '';
+  const q = norm($('#q').value.trim());
+  if (!sites || q.length < 2) { $('#results').innerHTML = ''; return; }
+  const hits = sites.filter(s => norm(s.name).includes(q))
+    .sort((a, b) => (norm(b.name).startsWith(q) - norm(a.name).startsWith(q)) || a.name.length - b.name.length)
+    .slice(0, 15);
+  $('#results').innerHTML = hits.map(s =>
+    `<button class="result" data-id="${s.id}" data-name="${esc(s.name)}"><b>${esc(s.name)}</b>${s.note ? ` <small>${esc(s.note)}</small>` : ''}</button>`
+  ).join('') || '<div class="hint">Inga träffar.</div>';
+  $('#results').querySelectorAll('.result').forEach(b => b.onclick = () => openStation(+b.dataset.id, b.dataset.name));
+});
+
+let stationMode = null;
+async function openStation(id, name) {
+  $('#results').innerHTML = '';
+  $('#q').value = name;
+  $('#station').innerHTML = '<div class="hint">Hämtar avgångar…</div>';
+  let deps;
+  try { deps = await getDepartures(id); }
+  catch { $('#station').innerHTML = '<div class="hint">Kunde inte hämta avgångar.</div>'; return; }
+
+  // Gruppera på linje + riktning
+  const groups = new Map();
+  for (const d of deps) {
+    const k = `${d.line.designation}|${d.direction_code}`;
+    if (!groups.has(k)) groups.set(k, { line: d.line.designation, dir: d.direction_code, mode: d.line.transport_mode, deps: [] });
+    groups.get(k).deps.push(d);
+  }
+  const list = [...groups.values()].sort((a, b) =>
+    a.mode.localeCompare(b.mode) || a.line.localeCompare(b.line, 'sv', { numeric: true }) || a.dir - b.dir);
+  const modes = [...new Set(list.map(g => g.mode))];
+  if (!modes.includes(stationMode)) stationMode = null;
+
+  const render = () => {
+    const shown = list.filter(g => !stationMode || g.mode === stationMode);
+    $('#station').innerHTML = `
+      ${modes.length > 1 ? `<div class="mode-filter">
+        <button class="chip ${!stationMode ? 'on' : ''}" data-mode="">Alla</button>
+        ${modes.map(m => `<button class="chip ${stationMode === m ? 'on' : ''}" data-mode="${m}">${MODE_NAMES[m] || m}</button>`).join('')}
+      </div>` : ''}
+      <div class="card glass"><div class="section-label">🕒 Avgångar från ${esc(name)}</div>${shown.length ? shown.map(g => {
+        const dests = [...new Set(g.deps.map(d => d.destination))];
+        const fav = { siteId: id, siteName: name, line: g.line, dir: g.dir, mode: g.mode, dest: dests.join(' / ') };
+        const on = isFav(favKey(fav));
+        return `<div class="row">
+          ${badge(g.mode, g.line)}
+          <div class="dest"><div class="dest-name">${esc(dests.join(' / '))}</div><div class="times">${g.deps.slice(0, 3).map(fmtWhen).map(esc).join(' · ')}</div></div>
+          <button class="star ${on ? 'on' : ''}" data-fav='${esc(JSON.stringify(fav))}'>${on ? '★' : '☆'}</button>
+        </div>`;
+      }).join('') : '<div class="hint">Inga avgångar just nu.</div>'}</div>`;
+    $('#station').querySelectorAll('.chip').forEach(b => b.onclick = () => { stationMode = b.dataset.mode || null; render(); });
+    $('#station').querySelectorAll('.star').forEach(b => b.onclick = () => { toggleFav(JSON.parse(b.dataset.fav)); render(); });
+  };
+  render();
+}
+
+// ---------- Start ----------
+function setGreeting() {
+  const h = new Date().getHours();
+  $('#greeting').textContent = h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 18 ? 'God dag' : 'God kväll';
+}
+setGreeting(); setInterval(setGreeting, 60000);
+$('#toggle-btn').onclick = () => document.body.classList.contains('searching') ? closeSearch() : openSearch();
+$('#fav-view').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  if (b.dataset.act === 'search') openSearch();
+  if (b.dataset.act === 'remove') { const f = loadFavs(); f.splice(+b.dataset.idx, 1); saveFavs(f); renderFavs(); }
+});
+$('#refresh-btn').onclick = () => { if (!document.body.classList.contains('searching')) renderFavs(); };
+setInterval(() => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); }, REFRESH_MS);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); });
+renderFavs();
+
+// ---------- Claudes skrivbordsapp ----------
+function gate(html, onClick) {
+  $('#gate').innerHTML = html;
+  const b = $('#gate button');
+  if (b && onClick) b.onclick = onClick;
+}
+
+function drawIcon() {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d');
+  const bg = g.createLinearGradient(0, 0, 0, 256);
+  bg.addColorStop(0, '#dfe5ec'); bg.addColorStop(0.55, '#f6e3cc'); bg.addColorStop(1, '#94a5b9');
+  g.fillStyle = bg; g.beginPath(); g.roundRect(0, 0, 256, 256, 56); g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.75)'; g.beginPath(); g.arc(128, 128, 84, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#5f9d6e'; g.lineWidth = 16; g.lineCap = 'round';
+  g.beginPath(); g.arc(128, 128, 84, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = '#2b3530'; g.lineWidth = 14;
+  g.beginPath(); g.moveTo(128, 82); g.lineTo(128, 132); g.lineTo(162, 154); g.stroke();
+  return c.toDataURL('image/png');
+}
+
+// Nästa avgång i macOS menyrad (i Windows: ikonen i aktivitetsfältet).
+let trayOn = false;
+async function updateTray(favs) {
+  if (!trayOn || !desktop?.tray) return;
+  const lines = favs.map(f => {
+    const deps = depsFor(f).slice(0, 3);
+    return { f, deps, text: `${MODE_ICONS[f.mode] || ''} ${f.line} ${f.siteName} → ${f.dest.split(' (')[0]}: ${deps.length ? deps.map(fmtWhen).join(', ') : '–'}` };
+  });
+  const first = lines.find(l => l.deps.length);
+  const title = first ? `${MODE_ICONS[first.f.mode] || ''} ${first.f.line} ${fmtWhen(first.deps[0])}` : 'SL';
+  await desktop.tray.set({
+    title: title.slice(0, 30),
+    toolTip: 'Nästa avgång för dina favoriter',
+    menu: [
+      ...lines.map(l => ({ label: l.text, enabled: false })),
+      { type: 'separator' },
+      { label: 'Uppdatera', click: () => renderFavs() },
+      { label: 'Visa fönstret', click: () => desktop.window.show() },
+    ],
+  }).catch(() => { trayOn = false; });
+}
+
+async function startDesktop() {
+  desktop = await window.claude.use('desktop').catch(() => null);
+
+  // Inte i appens eget fönster: erbjud installation.
+  if (!desktop?.childProcess) {
+    const state = await desktop?.install?.state().catch(() => 'unavailable');
+    const offer = s => {
+      if (s === 'installed' && desktop.install.open) {
+        gate('<b>Appen är installerad</b><p>Öppna den för att se avgångar i realtid.</p><button class="primary-btn">Öppna appen</button>',
+          () => desktop.install.open().catch(() => {}));
+      } else if (s === 'available') {
+        gate('<b>Installera som app</b><p>Avgångar i realtid kräver skrivbordsappen. Den hämtar från SL och visar nästa avgång i menyraden.</p><button class="primary-btn">Installera som app</button>',
+          () => desktop.install.request().then(offer, () => {}));
+      } else if (s !== 'cancelled') {
+        gate('<b>Fungerar i skrivbordsappen</b><p>Avgångar i realtid hämtas bara i skrivbordsappen. Öppna sidan i Claude-appen på datorn och välj Installera som app.</p>');
+      }
+    };
+    offer(state);
+    return;
+  }
+
+  // I appens eget fönster.
+  document.body.classList.add('desktop');
+  desktop.app.dock.setIcon(drawIcon()).catch(() => {});
+  desktop.window.setOptions({ titleBarStyle: 'hiddenInset', width: 440, height: 780, minWidth: 360, minHeight: 480 }).catch(() => {});
+
+  const go = async () => {
+    net = 'curl';
+    gate('');
+    trayOn = (await desktop.permissions.state('menu-bar').catch(() => 'unavailable')) === 'granted';
+    renderFavs();
+  };
+  const ask = async () => {
+    const st = await desktop.permissions.request(['full-access', 'menu-bar']).catch(() => null);
+    if (st?.['full-access'] === 'granted') go(); else check();
+  };
+  const check = async () => {
+    const st = await desktop.permissions.state('full-access').catch(() => 'unavailable');
+    if (st === 'granted') return go();
+    if (st === 'prompt') return gate('<b>Tillåt hämtning från SL</b><p>Appen hämtar avgångarna genom att köra curl på datorn, och det kräver full åtkomst. Den gör inget annat med datorn. Nästa avgång kan också visas i menyraden.</p><button class="primary-btn">Tillåt</button>', ask);
+    if (st === 'denied') return gate('<b>Hämtning från SL är avstängd</b><p>Utan full åtkomst kan appen inte hämta avgångar.</p><button class="primary-btn">Ändra behörigheter</button>',
+      () => desktop.permissions.manage().then(check, () => {}));
+    gate('<b>Kan inte hämta från SL här</b><p>Full åtkomst är inte tillgänglig i det här fönstret, till exempel om appen delats från en annan organisation.</p>');
+  };
+  check();
+}
+if (window.claude?.use) startDesktop();
+</script>
+</body>
+</html>
