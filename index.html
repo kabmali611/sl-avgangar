@@ -97,6 +97,14 @@
     width: 30px; height: 30px; border-radius: 10px; border: 0; background: transparent; color: var(--faint); font-size: 15px;
   }
   .remove:hover { background: rgba(255,255,255,0.7); color: var(--text); }
+  .grip {
+    width: 22px; height: 40px; margin: 0 -4px 0 -8px; border: 0; background: transparent; color: var(--faint);
+    font-size: 16px; line-height: 1; padding: 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  .grip:hover { color: var(--text); }
+  .card.dragging { position: relative; z-index: 5; box-shadow: 0 18px 40px rgba(40,55,50,0.22); cursor: grabbing; transition: none; }
+  .card.dragging .grip { cursor: grabbing; }
+  .card.settling { transition: transform 0.15s ease; }
   .order { display: flex; flex-direction: column; gap: 2px; }
   .order button {
     width: 28px; height: 18px; border-radius: 6px; border: 0; background: transparent; color: var(--faint); font-size: 11px; line-height: 1; padding: 0;
@@ -298,6 +306,7 @@ function fmtSub(d) {
 // Senast hämtade avgångar sparas, så att något visas även om SL tillfälligt inte svarar.
 const DEP_CACHE_KEY = 'sl.depCache.v1';
 let depCache = {};
+let drag = null;
 try { depCache = JSON.parse(localStorage.getItem(DEP_CACHE_KEY)) || {}; } catch {}
 async function renderFavs() {
   const favs = loadFavs();
@@ -326,6 +335,7 @@ async function renderFavs() {
 const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation === f.line && d.direction_code === f.dir && minutesUntil(d.expected || d.scheduled) >= -1);
 
 function drawFavs(favs) {
+  if (drag) return;
   $('#fav-view').innerHTML = favs.map((f, idx) => {
     const all = depCache[f.siteId];
     const deps = depsFor(f).slice(0, 4);
@@ -337,8 +347,9 @@ function drawFavs(favs) {
             <div class="when">${esc(fmtWhen(d))}</div><div class="sub">${esc(fmtSub(d))}${d.stop_point?.designation ? ' · ' + esc(d.stop_point.designation) : ''}</div>
           </div>`).join('')}</div>`
       : '<div class="hint">Inga avgångar närmaste 90 min.</div>';
-    return `<div class="card glass">
+    return `<div class="card glass" data-idx="${idx}">
       <div class="card-head">
+        <button class="grip" title="Dra för att flytta" aria-label="Dra för att flytta">⠿</button>
         ${badge(f.mode, f.line)}
         <div class="card-title"><b>${esc(f.siteName)}</b><small>mot ${esc(destinations)}</small></div>
         <div class="order">
@@ -456,6 +467,46 @@ $('#fav-view').addEventListener('click', e => {
     saveFavs(f); drawFavs(f); updateTray(f);
   }
 });
+// Dra och släpp: håll i ⠿ och dra kortet upp eller ner.
+$('#fav-view').addEventListener('pointerdown', e => {
+  const grip = e.target.closest('.grip');
+  if (!grip || e.button > 0) return;
+  e.preventDefault();
+  const card = grip.closest('.card');
+  grip.setPointerCapture(e.pointerId);
+  drag = { card, grip, id: e.pointerId, startY: e.clientY, moved: false };
+  card.classList.add('dragging');
+});
+$('#fav-view').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { card } = drag;
+  const y = e.clientY;
+  let prev = card.previousElementSibling, next = card.nextElementSibling;
+  const before = card.offsetTop;
+  if (prev && y < prev.getBoundingClientRect().top + prev.offsetHeight / 2) card.parentNode.insertBefore(card, prev);
+  else if (next && y > next.getBoundingClientRect().top + next.offsetHeight / 2) card.parentNode.insertBefore(next, card);
+  const shift = card.offsetTop - before;
+  if (shift) { drag.startY += shift; drag.moved = true; }
+  card.style.transform = `translateY(${y - drag.startY}px)`;
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.id) return;
+  const { card, moved } = drag;
+  const order = [...$('#fav-view').querySelectorAll('.card')].map(c => +c.dataset.idx);
+  card.classList.add('settling');
+  card.style.transform = '';
+  setTimeout(() => {
+    card.classList.remove('dragging', 'settling');
+    drag = null;
+    const f = loadFavs();
+    const sorted = order.map(i => f[i]).filter(Boolean);
+    if (moved && sorted.length === f.length) { saveFavs(sorted); updateTray(sorted); }
+    drawFavs(moved ? sorted : f);
+  }, 150);
+}
+$('#fav-view').addEventListener('pointerup', endDrag);
+$('#fav-view').addEventListener('pointercancel', endDrag);
+
 $('#refresh-btn').onclick = () => { if (!document.body.classList.contains('searching')) renderFavs(); };
 setInterval(() => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); }, REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); });
