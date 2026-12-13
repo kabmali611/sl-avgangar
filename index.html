@@ -98,7 +98,7 @@
   }
   .remove:hover { background: rgba(255,255,255,0.7); color: var(--text); }
   .grip {
-    width: 22px; height: 40px; margin: 0 -4px 0 -8px; border: 0; background: transparent; color: var(--faint);
+    width: 22px; height: 40px; margin: 0 -8px 0 -6px; border: 0; background: transparent; color: var(--faint);
     font-size: 16px; line-height: 1; padding: 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none;
   }
   .grip:hover { color: var(--text); }
@@ -343,10 +343,10 @@ function drawFavs(favs) {
       : '<div class="hint">Inga avgångar närmaste 90 min.</div>';
     return `<div class="card glass" data-idx="${idx}">
       <div class="card-head">
-        <button class="grip" title="Dra för att flytta" aria-label="Dra för att flytta">⠿</button>
         ${badge(f.mode, f.line)}
         <div class="card-title"><b>${esc(f.siteName)}</b><small>mot ${esc(destinations)}</small></div>
         <button class="remove" title="Ta bort" data-act="remove" data-idx="${idx}">✕</button>
+        <button class="grip" title="Dra för att flytta" aria-label="Dra för att flytta">⠿</button>
       </div>
       ${body}
       ${devs.slice(0, 2).map(m => `<div class="deviation">⚠ ${esc(m)}</div>`).join('')}
