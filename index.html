@@ -110,10 +110,21 @@
   .card.dragging .grip { cursor: grabbing; }
   .card.settling { transition: transform 0.15s ease; }
   .group-label {
-    font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
-    margin: 18px 6px 8px;
+    display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; background: none; border: 0;
+    padding: 0; margin: 18px 6px 8px; color: var(--text);
   }
   .group-label:first-child { margin-top: 4px; }
+  .group-label b { font-size: 17px; font-weight: 600; }
+  .group-label small { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .group-label .chev { margin-right: 10px; color: var(--muted); font-size: 14px; transition: transform 0.15s; }
+  .group-label.closed {
+    align-items: center; margin: 18px 0 8px; padding: 14px 16px; border-radius: 16px;
+    background: var(--glass); border: 1px solid var(--border); box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
+  }
+  .group-label.closed .chev { margin-right: 0; }
+  .group-label.closed .chev { transform: rotate(-90deg); }
+  .group.closed { display: none; }
   .deviation { font-size: 12px; color: var(--warn); margin-top: 10px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 24px; border-radius: 20px; }
   .empty button { margin-top: 16px; }
@@ -214,9 +225,17 @@ const DEFAULT_FAVS = [
 ];
 // Grupper på startsidan. Favoriter som inte finns här hamnar under "Övrigt".
 const GROUPS = [
-  { name: 'Mot Alvik / Abrahamsberg', keys: ['9127|12|2', '3646|124|1', '3646|124|2'] },
-  { name: 'Till Klövervägen / Mossens IP', keys: ['9112|12|1', '9112|124|2', '9110|124|1'] },
+  { icon: '🏙️', name: 'Mot stan', sub: 'byte i Alvik eller Abrahamsberg', keys: ['9127|12|2', '3646|124|1', '3646|124|2'] },
+  { icon: '🏠', name: 'Hem', sub: 'till Klövervägen eller Mossens IP', keys: ['9112|12|1', '9112|124|2', '9110|124|1'] },
 ];
+// Var hållplatserna ligger. Gruppen som har en resa från hållplatsen närmast dig visas, resten fälls ihop:
+// nära Mossens IP eller Klövervägen → Mot stan; närmare Alvik eller Abrahamsberg (eller längre bort) → Hem.
+const SITE_POS = {
+  3646: { name: 'Mossens IP', lat: 59.32839, lon: 17.96355 },
+  9127: { name: 'Klövervägen', lat: 59.32499, lon: 17.97388 },
+  9112: { name: 'Alvik', lat: 59.33294, lon: 17.98062 },
+  9110: { name: 'Abrahamsberg', lat: 59.33687, lon: 17.95275 },
+};
 const groupOf = f => GROUPS.findIndex(g => g.keys.includes(favKey(f)));
 // Nya förval läggs till en gång; ett förval som du har tagit bort kommer inte tillbaka.
 const SEEDED_KEY = 'sl.seededDefaults.v1';
@@ -341,6 +360,7 @@ async function renderFavs() {
 
   const t = new Date().toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   $('#status').textContent = errors === siteIds.length ? `Kunde inte nå SL (${t}). Kontrollera internetanslutningen.` : errors ? `Uppdaterad ${t} · ${errors} hållplats(er) visar senast hämtade tider` : `Uppdaterad ${t}`;
+  showWhere();
 }
 
 const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation === f.line && d.direction_code === f.dir && minutesUntil(d.expected || d.scheduled) >= -1);
@@ -348,10 +368,56 @@ const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation 
 function drawFavs(favs) {
   if (drag) return;
   // Varje grupp får en egen behållare, så att dra och släpp stannar inom gruppen.
-  const sections = [...GROUPS.map(g => ({ name: g.name, items: [] })), { name: 'Övrigt', items: [] }];
+  // Den aktiva gruppen (enligt GPS eller tid på dygnet) visas först och öppen; de andra fälls ihop.
+  const sections = [...GROUPS.map((g, i) => ({ ...g, i, items: [] })), { i: -1, icon: '', name: 'Övrigt', sub: '', items: [] }];
   favs.forEach((f, idx) => { const g = groupOf(f); sections[g < 0 ? GROUPS.length : g].items.push([f, idx]); });
-  $('#fav-view').innerHTML = sections.filter(s => s.items.length).map(s =>
-    `<div class="group-label">${esc(s.name)}</div><div class="group">${s.items.map(([f, idx]) => cardHTML(f, idx)).join('')}</div>`).join('');
+  const active = activeGroup();
+  const shown = sections.filter(s => s.items.length).sort((a, b) => (b.i === active) - (a.i === active));
+  $('#fav-view').innerHTML = shown.map(s => {
+    const closed = s.i >= 0 && s.i !== active && !opened.has(s.i);
+    return `<button class="group-label ${closed ? 'closed' : ''}" data-act="group" data-group="${s.i}">
+        <b>${s.icon} ${esc(s.name)}</b><small>${closed ? `${s.items.length} resor · tryck för att visa` : esc(s.sub)}</small>${s.i >= 0 ? '<span class="chev">▾</span>' : ''}
+      </button><div class="group ${closed ? 'closed' : ''}">${s.items.map(([f, idx]) => cardHTML(f, idx)).join('')}</div>`;
+  }).join('');
+}
+
+// ---------- Plats ----------
+let here = null;            // { lat, lon } från GPS
+let opened = new Set();     // ihopfällda grupper som du har öppnat själv
+let lastActive = null;
+function distance(a, b) {   // meter, räcker gott inom Stockholm
+  const x = (b.lon - a.lon) * Math.cos((a.lat + b.lat) * Math.PI / 360), y = b.lat - a.lat;
+  return Math.hypot(x, y) * 111320;
+}
+function nearestSite() {
+  if (!here) return null;
+  const ids = Object.keys(SITE_POS).filter(id => GROUPS.some(g => g.keys.some(k => k.startsWith(id + '|'))));
+  return ids.map(id => ({ id: +id, d: distance(here, SITE_POS[id]) })).sort((a, b) => a.d - b.d)[0] || null;
+}
+function activeGroup() {
+  const n = nearestSite();
+  let g = n ? GROUPS.findIndex(g => g.keys.some(k => k.startsWith(n.id + '|'))) : (new Date().getHours() < 14 ? 0 : 1);
+  if (g !== lastActive) { opened = new Set(); lastActive = g; }
+  return g;
+}
+function whereText() {
+  const n = nearestSite();
+  if (!n) return '';
+  return n.d < 1500 ? `📍 Nära ${SITE_POS[n.id].name}` : '📍 Långt hemifrån';
+}
+function startGPS() {
+  if (!navigator.geolocation) return;
+  navigator.geolocation.watchPosition(p => {
+    const before = activeGroup();
+    here = { lat: p.coords.latitude, lon: p.coords.longitude };
+    showWhere();
+    if (activeGroup() !== before) drawFavs(loadFavs());
+  }, () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 20000 });
+}
+function showWhere() {
+  const st = $('#status'), w = whereText();
+  const base = st.textContent.split(' · 📍')[0];
+  st.textContent = base && w ? `${base} · ${w}` : base || w;
 }
 function cardHTML(f, idx) {
   const all = depCache[f.siteId];
@@ -472,6 +538,12 @@ $('#fav-view').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   if (b.dataset.act === 'search') openSearch();
+  if (b.dataset.act === 'group') {
+    const i = +b.dataset.group;
+    if (i < 0 || i === activeGroup()) return;
+    opened.has(i) ? opened.delete(i) : opened.add(i);
+    drawFavs(loadFavs());
+  }
   if (b.dataset.act === 'remove') { const f = loadFavs(); f.splice(+b.dataset.idx, 1); saveFavs(f); renderFavs(); }
 });
 // Dra och släpp: håll i ⠿ och dra kortet upp eller ner.
@@ -517,6 +589,7 @@ $('#refresh-btn').onclick = () => { if (!document.body.classList.contains('searc
 setInterval(() => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); }, REFRESH_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !document.body.classList.contains('searching')) renderFavs(); });
 renderFavs();
+startGPS();
 
 // ---------- Claudes skrivbordsapp ----------
 function gate(html, onClick) {
