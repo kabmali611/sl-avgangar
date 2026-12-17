@@ -109,6 +109,11 @@
   .card.dragging { position: relative; z-index: 5; box-shadow: 0 18px 40px rgba(40,55,50,0.22); cursor: grabbing; transition: none; }
   .card.dragging .grip { cursor: grabbing; }
   .card.settling { transition: transform 0.15s ease; }
+  .group-label {
+    font-size: 11px; font-weight: 600; letter-spacing: 1.2px; text-transform: uppercase; color: var(--muted);
+    margin: 18px 6px 8px;
+  }
+  .group-label:first-child { margin-top: 4px; }
   .deviation { font-size: 12px; color: var(--warn); margin-top: 10px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 24px; border-radius: 20px; }
   .empty button { margin-top: 16px; }
@@ -207,6 +212,12 @@ const DEFAULT_FAVS = [
   { siteId: 3646, siteName: 'Mossens idrottsplats', line: '124', dir: 2, mode: 'BUS', dest: 'Abrahamsberg' },
   { siteId: 9110, siteName: 'Abrahamsberg', line: '124', dir: 1, mode: 'BUS', dest: 'Alvik (via Mossens IP)' },
 ];
+// Grupper på startsidan. Favoriter som inte finns här hamnar under "Övrigt".
+const GROUPS = [
+  { name: 'Mot Alvik / Abrahamsberg', keys: ['9127|12|2', '3646|124|1', '3646|124|2'] },
+  { name: 'Till Klövervägen / Mossens IP', keys: ['9112|12|1', '9112|124|2', '9110|124|1'] },
+];
+const groupOf = f => GROUPS.findIndex(g => g.keys.includes(favKey(f)));
 // Nya förval läggs till en gång; ett förval som du har tagit bort kommer inte tillbaka.
 const SEEDED_KEY = 'sl.seededDefaults.v1';
 function loadFavs() {
@@ -336,29 +347,34 @@ const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation 
 
 function drawFavs(favs) {
   if (drag) return;
-  $('#fav-view').innerHTML = favs.map((f, idx) => {
-    const all = depCache[f.siteId];
-    const deps = depsFor(f).slice(0, 4);
-    const destinations = [...new Set(deps.map(d => d.destination))].join(' / ') || f.dest.split(' (')[0];
-    const via = (f.dest.match(/\(via ([^)]+)\)/) || [])[1];
-    const devs = [...new Set(deps.flatMap(d => (d.deviations || []).map(x => x.message)).filter(Boolean))];
-    const body = !all ? `<div class="hint">${net ? 'Kunde inte hämta avgångar.' : 'Inga avgångar hämtade än.'}</div>`
-      : deps.length ? `<div class="deps">${deps.map(d => `
-          <div class="dep ${d.state === 'CANCELLED' ? 'cancelled' : ''} ${minutesUntil(d.expected) - minutesUntil(d.scheduled) >= 2 ? 'late' : ''}">
-            <div class="when">${esc(fmtWhen(d))}</div><div class="sub">${esc(fmtSub(d))}${d.stop_point?.designation ? ' · ' + esc(d.stop_point.designation) : ''}</div>
-          </div>`).join('')}</div>`
-      : '<div class="hint">Inga avgångar närmaste 90 min.</div>';
-    return `<div class="card glass" data-idx="${idx}">
-      <div class="card-head">
-        ${badge(f.mode, f.line)}
-        <div class="card-title"><b>${esc(f.siteName)} <span class="arrow">→</span> ${esc(destinations)}</b>${via ? `<small>via ${esc(via)}</small>` : ''}</div>
-        <button class="remove" title="Ta bort" data-act="remove" data-idx="${idx}">✕</button>
-      </div>
-      ${body}
-      ${devs.slice(0, 2).map(m => `<div class="deviation">⚠ ${esc(m)}</div>`).join('')}
-      <button class="grip" title="Dra för att flytta" aria-label="Dra för att flytta">⠿</button>
-    </div>`;
-  }).join('');
+  // Varje grupp får en egen behållare, så att dra och släpp stannar inom gruppen.
+  const sections = [...GROUPS.map(g => ({ name: g.name, items: [] })), { name: 'Övrigt', items: [] }];
+  favs.forEach((f, idx) => { const g = groupOf(f); sections[g < 0 ? GROUPS.length : g].items.push([f, idx]); });
+  $('#fav-view').innerHTML = sections.filter(s => s.items.length).map(s =>
+    `<div class="group-label">${esc(s.name)}</div><div class="group">${s.items.map(([f, idx]) => cardHTML(f, idx)).join('')}</div>`).join('');
+}
+function cardHTML(f, idx) {
+  const all = depCache[f.siteId];
+  const deps = depsFor(f).slice(0, 4);
+  const destinations = [...new Set(deps.map(d => d.destination))].join(' / ') || f.dest.split(' (')[0];
+  const via = (f.dest.match(/\(via ([^)]+)\)/) || [])[1];
+  const devs = [...new Set(deps.flatMap(d => (d.deviations || []).map(x => x.message)).filter(Boolean))];
+  const body = !all ? `<div class="hint">${net ? 'Kunde inte hämta avgångar.' : 'Inga avgångar hämtade än.'}</div>`
+    : deps.length ? `<div class="deps">${deps.map(d => `
+        <div class="dep ${d.state === 'CANCELLED' ? 'cancelled' : ''} ${minutesUntil(d.expected) - minutesUntil(d.scheduled) >= 2 ? 'late' : ''}">
+          <div class="when">${esc(fmtWhen(d))}</div><div class="sub">${esc(fmtSub(d))}${d.stop_point?.designation ? ' · ' + esc(d.stop_point.designation) : ''}</div>
+        </div>`).join('')}</div>`
+    : '<div class="hint">Inga avgångar närmaste 90 min.</div>';
+  return `<div class="card glass" data-idx="${idx}">
+    <div class="card-head">
+      ${badge(f.mode, f.line)}
+      <div class="card-title"><b>${esc(f.siteName)} <span class="arrow">→</span> ${esc(destinations)}</b>${via ? `<small>via ${esc(via)}</small>` : ''}</div>
+      <button class="remove" title="Ta bort" data-act="remove" data-idx="${idx}">✕</button>
+    </div>
+    ${body}
+    ${devs.slice(0, 2).map(m => `<div class="deviation">⚠ ${esc(m)}</div>`).join('')}
+    <button class="grip" title="Dra för att flytta" aria-label="Dra för att flytta">⠿</button>
+  </div>`;
 }
 function removeFav(idx) { const f = loadFavs(); f.splice(idx, 1); saveFavs(f); renderFavs(); }
 
