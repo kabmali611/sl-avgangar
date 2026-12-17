@@ -239,6 +239,8 @@ const SITE_POS = {
 const groupOf = f => GROUPS.findIndex(g => g.keys.includes(favKey(f)));
 // Nya förval läggs till en gång; ett förval som du har tagit bort kommer inte tillbaka.
 const SEEDED_KEY = 'sl.seededDefaults.v1';
+const RESTORE_KEY = 'sl.restoredDefaults.v1';
+const RESTORE = ['9112|12|1']; // spårvagn 12 Alvik mot Nockeby
 function loadFavs() {
   let favs;
   try { favs = JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { favs = []; }
@@ -251,6 +253,16 @@ function loadFavs() {
     favs.push(...fresh.filter(f => !have.has(favKey(f))));
     saveFavs(favs);
     localStorage.setItem(SEEDED_KEY, JSON.stringify([...seeded, ...fresh.map(favKey)]));
+  }
+  // Förval som ska tillbaka en gång till, även om de har tagits bort.
+  let restored;
+  try { restored = JSON.parse(localStorage.getItem(RESTORE_KEY)) || []; } catch { restored = []; }
+  const back = RESTORE.filter(k => !restored.includes(k));
+  if (back.length) {
+    const have = new Set(favs.map(favKey));
+    favs.push(...DEFAULT_FAVS.filter(f => back.includes(favKey(f)) && !have.has(favKey(f))));
+    saveFavs(favs);
+    localStorage.setItem(RESTORE_KEY, JSON.stringify([...restored, ...back]));
   }
   return favs;
 }
