@@ -58,6 +58,25 @@
     font-weight: 500; font-size: 14px; box-shadow: 0 4px 12px rgba(95,157,110,0.3);
   }
   .primary-btn:hover { background: var(--accent-dark); }
+  /* Flikar för grupperna; rubriken och Klar syns bara när du lägger till */
+  .crumbs, #toggle-btn { display: none; }
+  header:has(.tabs:empty) .crumbs, body.searching .crumbs { display: block; }
+  body.searching #toggle-btn { display: inline-block; }
+  body.searching .tabs, body.searching #refresh-btn { display: none; }
+  body:not(.searching) header:has(.tabs:not(:empty)) { padding-left: 8px; }
+  .tabs { flex: 1; min-width: 0; display: flex; gap: 3px; padding: 3px; border-radius: 13px; background: rgba(60,80,70,0.07); }
+  .tabs:empty { display: none; }
+  .tab {
+    flex: 1; min-width: 0; height: 32px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent;
+    color: var(--muted); font-weight: 500; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab.on { background: #fff; color: var(--text); box-shadow: 0 1px 3px rgba(70,85,100,0.15); }
+  .add-btn {
+    display: block; width: 100%; margin-top: 6px; padding: 13px; border-radius: 16px; font-size: 14px; color: var(--muted);
+    background: rgba(255,255,255,0.3); border: 1px dashed rgba(60,80,70,0.2);
+  }
+  .add-btn:hover { color: var(--text); background: rgba(255,255,255,0.5); }
 
   /* Rubrikpanel */
   .status { display: flex; align-items: center; gap: 7px; margin: 12px 6px 10px; font-size: 12px; color: var(--muted); }
@@ -116,15 +135,6 @@
   .group-label:first-child { margin-top: 4px; }
   .group-label b { font-size: 17px; font-weight: 600; }
   .group-label small { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .group-label .chev { margin-right: 10px; color: var(--muted); font-size: 14px; transition: transform 0.15s; }
-  .group-label.closed {
-    align-items: center; margin: 18px 0 8px; padding: 14px 16px; border-radius: 16px;
-    background: var(--glass); border: 1px solid var(--border); box-shadow: var(--shadow);
-    -webkit-backdrop-filter: blur(22px) saturate(140%); backdrop-filter: blur(22px) saturate(140%);
-  }
-  .group-label.closed .chev { margin-right: 0; }
-  .group-label.closed .chev { transform: rotate(-90deg); }
-  .group.closed { display: none; }
   .deviation { font-size: 12px; color: var(--warn); margin-top: 10px; }
   .empty { text-align: center; color: var(--muted); padding: 40px 24px; border-radius: 20px; }
   .empty button { margin-top: 16px; }
@@ -182,7 +192,8 @@
 <header class="glass">
   <div class="crumbs"><span id="greeting">Hej</span><span class="sep">›</span><span id="title">Mina avgångar</span></div>
   <button class="round-btn" id="refresh-btn" title="Uppdatera">↻</button>
-  <button class="primary-btn" id="toggle-btn">＋ Ny</button>
+  <div class="tabs" id="tabs" role="tablist"></div>
+  <button class="primary-btn" id="toggle-btn">Klar</button>
 </header>
 
 <div class="status" id="status"></div>
@@ -356,6 +367,7 @@ async function renderFavs() {
   if (!favs.length) {
     view.innerHTML = `<div class="empty glass">Inga favoriter än.<br>Sök en hållplats och tryck på ☆ vid linjen och riktningen du vill följa.<br><button class="primary-btn" data-act="search">＋ Lägg till första</button></div>`;
     $('#status').textContent = '';
+    $('#tabs').innerHTML = '';
     return;
   }
   const siteIds = [...new Set(favs.map(f => f.siteId))];
@@ -379,23 +391,25 @@ const depsFor = f => (depCache[f.siteId] || []).filter(d => d.line?.designation 
 
 function drawFavs(favs) {
   if (drag) return;
-  // Varje grupp får en egen behållare, så att dra och släpp stannar inom gruppen.
-  // Den aktiva gruppen (enligt GPS eller tid på dygnet) visas först och öppen; de andra fälls ihop.
-  const sections = [...GROUPS.map((g, i) => ({ ...g, i, items: [] })), { i: -1, icon: '', name: 'Övrigt', sub: '', items: [] }];
-  favs.forEach((f, idx) => { const g = groupOf(f); sections[g < 0 ? GROUPS.length : g].items.push([f, idx]); });
-  const active = activeGroup();
-  const shown = sections.filter(s => s.items.length).sort((a, b) => (b.i === active) - (a.i === active));
-  $('#fav-view').innerHTML = shown.map(s => {
-    const closed = s.i >= 0 && s.i !== active && !opened.has(s.i);
-    return `<button class="group-label ${closed ? 'closed' : ''}" data-act="group" data-group="${s.i}">
-        <b>${s.icon} ${esc(s.name)}</b><small>${closed ? `${s.items.length} resor · tryck för att visa` : esc(s.sub)}</small>${s.i >= 0 ? '<span class="chev">▾</span>' : ''}
-      </button><div class="group ${closed ? 'closed' : ''}">${s.items.map(([f, idx]) => cardHTML(f, idx)).join('')}</div>`;
-  }).join('');
+  // En grupp i taget, vald med flikarna högst upp (eller svep åt sidan). Utan eget val visas gruppen
+  // som GPS:en (eller tiden på dygnet) föreslår. Favoriter utan grupp visas under varje flik.
+  const sections = GROUPS.map((g, i) => ({ ...g, i, items: [] })), other = [];
+  favs.forEach((f, idx) => { const g = groupOf(f); (g < 0 ? other : sections[g].items).push([f, idx]); });
+  const withItems = sections.filter(s => s.items.length);
+  let cur = shownGroup();
+  if (!withItems.some(s => s.i === cur)) cur = withItems[0]?.i ?? -1;
+  $('#tabs').innerHTML = withItems.length > 1 ? withItems.map(s =>
+    `<button class="tab ${s.i === cur ? 'on' : ''}" role="tab" aria-selected="${s.i === cur}" data-tab="${s.i}" title="${esc(s.sub)}">${s.icon} ${esc(s.name)}</button>`).join('') : '';
+  const cards = items => `<div class="group">${items.map(([f, idx]) => cardHTML(f, idx)).join('')}</div>`;
+  $('#fav-view').innerHTML = (cur >= 0 ? cards(sections[cur].items) : '')
+    + (other.length ? `${cur >= 0 ? '<div class="group-label"><b>Övrigt</b></div>' : ''}${cards(other)}` : '')
+    + '<button class="add-btn" data-act="search">＋ Lägg till avgång</button>';
 }
+function setTab(i) { chosen = i; drawFavs(loadFavs()); }
 
 // ---------- Plats ----------
 let here = null;            // { lat, lon } från GPS
-let opened = new Set();     // ihopfällda grupper som du har öppnat själv
+let chosen = null;          // flik som du har valt själv; nollställs när GPS:en föreslår en annan grupp
 let lastActive = null;
 function distance(a, b) {   // meter, räcker gott inom Stockholm
   const x = (b.lon - a.lon) * Math.cos((a.lat + b.lat) * Math.PI / 360), y = b.lat - a.lat;
@@ -409,9 +423,10 @@ function nearestSite() {
 function activeGroup() {
   const n = nearestSite();
   let g = n ? GROUPS.findIndex(g => g.keys.some(k => k.startsWith(n.id + '|'))) : (new Date().getHours() < 14 ? 0 : 1);
-  if (g !== lastActive) { opened = new Set(); lastActive = g; }
+  if (g !== lastActive) { chosen = null; lastActive = g; }
   return g;
 }
+function shownGroup() { const g = activeGroup(); return chosen ?? g; }
 function whereText() {
   const n = nearestSite();
   if (!n) return '';
@@ -478,7 +493,6 @@ async function openSearch() {
 function closeSearch() {
   document.body.classList.remove('searching');
   $('#title').textContent = 'Mina avgångar';
-  $('#toggle-btn').textContent = '＋ Ny';
   renderFavs();
 }
 
@@ -545,17 +559,24 @@ function setGreeting() {
   $('#greeting').textContent = h < 5 ? 'God natt' : h < 10 ? 'God morgon' : h < 18 ? 'God dag' : 'God kväll';
 }
 setGreeting(); setInterval(setGreeting, 60000);
-$('#toggle-btn').onclick = () => document.body.classList.contains('searching') ? closeSearch() : openSearch();
+$('#toggle-btn').onclick = () => closeSearch();
+$('#tabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) setTab(+t.dataset.tab); });
+// Svep åt vänster eller höger för att byta flik.
+let swipe = null;
+$('#fav-view').addEventListener('touchstart', e => { swipe = !drag && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+$('#fav-view').addEventListener('touchend', e => {
+  if (!swipe || drag) return;
+  const dx = e.changedTouches[0].clientX - swipe.x, dy = e.changedTouches[0].clientY - swipe.y;
+  swipe = null;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 2 * Math.abs(dy)) return;
+  const tabs = [...document.querySelectorAll('#tabs .tab')], at = tabs.findIndex(t => t.classList.contains('on'));
+  const next = tabs[at + (dx < 0 ? 1 : -1)];
+  if (next) setTab(+next.dataset.tab);
+}, { passive: true });
 $('#fav-view').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   if (b.dataset.act === 'search') openSearch();
-  if (b.dataset.act === 'group') {
-    const i = +b.dataset.group;
-    if (i < 0 || i === activeGroup()) return;
-    opened.has(i) ? opened.delete(i) : opened.add(i);
-    drawFavs(loadFavs());
-  }
   if (b.dataset.act === 'remove') { const f = loadFavs(); f.splice(+b.dataset.idx, 1); saveFavs(f); renderFavs(); }
 });
 // Dra och släpp: håll i ⠿ och dra kortet upp eller ner.
@@ -588,9 +609,10 @@ function endDrag(e) {
   setTimeout(() => {
     card.classList.remove('dragging', 'settling');
     drag = null;
-    const f = loadFavs();
-    const sorted = order.map(i => f[i]).filter(Boolean);
-    if (moved && sorted.length === f.length) { saveFavs(sorted); updateTray(sorted); }
+    // Bara korten som syns har flyttats: de byter plats sinsemellan, de dolda ligger kvar.
+    const f = loadFavs(), slots = [...order].sort((a, b) => a - b), sorted = f.slice();
+    slots.forEach((slot, k) => { sorted[slot] = f[order[k]]; });
+    if (moved && order.every(i => f[i])) { saveFavs(sorted); updateTray(sorted); }
     drawFavs(moved ? sorted : f);
   }, 150);
 }
